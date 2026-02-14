@@ -1,0 +1,1985 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Pick Queue (Phase 1)</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+    body { margin: 0; background:#f6f7f9; color:#111; }
+    header { position: sticky; top:0; background:#fff; border-bottom:1px solid #e6e6e6; padding:12px 14px; display:flex; gap:10px; align-items:center; z-index: 1000; }
+
+    header h1 { font-size:16px; margin:0; font-weight:700; }
+    .grow { flex:1; }
+    .btn { border:1px solid #ddd; background:#fff; padding:8px 10px; border-radius:10px; cursor:pointer; font-weight:600; }
+    .btn:active { transform: translateY(1px); }
+    .btn[disabled] { opacity: .45; cursor: not-allowed; }
+    .muted { color:#666; font-size:12px; }
+    .tabs {
+      display:flex;
+      gap:0;
+      padding:0 14px;
+      background:#fff;
+      border-bottom:1px solid #e6e6e6;
+    }
+    .tab {
+      flex:1;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      gap:8px;
+      padding:12px 10px;
+      border:0;
+      border-bottom:3px solid transparent;
+      border-radius:0;
+      background:transparent;
+      cursor:pointer;
+      font-weight:800;
+      color:#667085;
+    }
+    .tab.active {
+      color: var(--wa-green, #128C7E);
+      border-bottom-color: var(--wa-green, #128C7E);
+      background:transparent;
+    }
+
+    /* Badges + loading spinner */
+    .badge { display:inline-flex; align-items:center; justify-content:center; min-width:20px; height:18px; padding:0 6px;
+      border-radius:999px; font-size:12px; font-weight:800; background:#f1f2f4; color:#111; border:1px solid #e1e3e6; margin-left:8px; }
+    .tab.active .badge { background:rgba(255,255,255,.18); color:#fff; border-color:rgba(255,255,255,.25); }
+
+    .spinner { width:14px; height:14px; margin-left:8px; border-radius:999px; border:2px solid rgba(0,0,0,.15); border-top-color: rgba(0,0,0,.55);
+      display:none; animation: spin 0.8s linear infinite; }
+    .btn.loading .spinner { display:inline-block; }
+    .btn.loading { opacity:.75; cursor:progress; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+.wrap { padding: 0 14px 18px; }
+    .grid { display:grid; grid-template-columns:1fr; gap:10px; }
+    .card { background:#fff; border:1px solid #e6e6e6; border-radius:14px; padding:12px; cursor:pointer; box-shadow: 0 1px 2px rgba(0,0,0,.04); transition: box-shadow .15s ease, transform .06s ease; }
+    .card:hover { box-shadow: 0 6px 18px rgba(0,0,0,.08); }
+    .card:active { transform: translateY(1px); }
+    @media (hover:none) { .card:hover { box-shadow: 0 1px 2px rgba(0,0,0,.04); } }
+
+
+    /* Card status accents */
+    .card { position: relative; overflow: hidden; }
+    .card::before {
+      content:"";
+      position:absolute; left:0; top:0; bottom:0;
+      width:4px;
+      background:#d1d5db;
+    }
+    .card[data-status="open"]::before { background:#2563eb; }
+    .card[data-status="closed"]::before { background:#16a34a; }
+    .card[data-status="delivered"]::before { background:#16a34a; }
+    .card[data-status="pickedup"]::before { background:#16a34a; }
+    .card[data-status="cancelled"]::before { background:#dc2626; }
+
+    .card[data-status="cancelled"]{ background:#fff7f7; border-color:#ffd6d6; }
+    .card[data-status="closed"],
+    .card[data-status="delivered"],
+    .card[data-status="pickedup"]{ background:#f6fffa; border-color:#c9f3da; }
+
+    /* Slightly tighter typography on mobile */
+    @media (max-width: 520px){
+      .card { padding: 10px; border-radius: 14px; }
+      .ordno { font-size: 14px; }
+      .total { font-size: 14px; }
+      .name { font-size: 13px; }
+      .cardDt { white-space:nowrap; color:#666; font-size:12px; }
+      .pills { gap:6px; }
+      .pill { font-size: 11px; padding:3px 7px; }
+    }
+    .topline { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
+
+    /* Card header layout (Option D compact) */
+    .cardHead { display:flex; flex-direction:column; gap:6px; }
+    .cardRow1 { display:flex; justify-content:space-between; gap:10px; align-items:baseline; }
+    .cardRow2 { display:flex; align-items:baseline; gap:8px; justify-content:flex-start; flex-wrap:wrap; }
+    .cardDt { white-space:nowrap; }
+    @media (max-width: 480px) {
+      .cardRow2 { gap:8px; }
+      .cardDt { font-size:11px; }
+    }
+    .ordno { font-weight:900; }
+    .name { font-weight:700; margin-top:4px; }
+    .total { font-weight:900; }
+    .pills { margin-top:10px; display:flex; gap:8px; flex-wrap:wrap; }
+    .pill { font-size:12px; border:1px solid #ddd; padding:4px 8px; border-radius:999px; background:#fafafa; }
+    .pill.ok { border-color:#bfe6c6; background:#f1fbf3; }
+    .pill.warn { border-color:#ffe2a8; background:#fff8e8; }
+    .pill.bad { border-color:#ffb5b5; background:#fff0f0; }
+
+
+    /* WA pill icons */
+    .pill.wa { display:inline-flex; align-items:center; gap:6px; }
+    .pill.wa .ico { width:14px; height:14px; display:inline-block; }
+    .pill.wa.ok { border-color:#bfe6c6; background:#f1fbf3; }
+    .pill.wa.warn { border-color:#ffe2a8; background:#fff8e8; }
+    .pill.wa svg { fill: currentColor; }
+/* Modal */
+    .modalBackdrop { position:fixed; inset:0; background:rgba(0,0,0,.4); display:none; align-items:flex-end; }
+    .modalBackdrop.show { display:flex; }
+    .sheet { width:100%; max-width:780px; margin: 0 auto; background:#fff; border-radius:18px 18px 0 0; padding:14px; max-height: 88vh; overflow:auto; }
+    .row { display:flex; justify-content:space-between; gap:10px; align-items:center; }
+    .sheet h2 { margin:0; font-size:16px; }
+    .close { border:1px solid #ddd; background:#fff; padding:8px 10px; border-radius:10px; cursor:pointer; font-weight:800; }
+    .sec { margin-top:12px; border-top:1px solid #eee; padding-top:12px; }
+    .kv { display:grid; grid-template-columns: 120px 1fr; gap:6px 12px; font-size:13px; }
+    .kv div { padding:2px 0; }
+    .items { display:flex; flex-direction:column; gap:10px; }
+    .item { display:flex; gap:10px; border:1px solid #eee; border-radius:12px; padding:10px; }
+
+    .pickCb { width:18px; height:18px; margin-top:4px; }
+    .pickCol { display:flex; align-items:flex-start; }
+
+    .thumb { width:54px; height:54px; border-radius:10px; background:#f1f1f1; object-fit:cover; flex: 0 0 54px; }
+    .itName { font-weight:800; }
+    .itOpt { font-size:12px; color:#666; margin-top:2px; }
+    .itQty { font-weight:900; margin-right:6px; }
+    .toolbar { display:flex; gap:8px; align-items:center; }
+    .input { padding:8px 10px; border:1px solid #ddd; border-radius:10px; width: 420px; max-width: 52vw; }
+    .statusDot { width:10px; height:10px; border-radius:999px; background:#bbb; display:inline-block; margin-right:8px; }
+    .okDot { background:#2ecc71; }
+    .badDot { background:#e74c3c; }
+
+
+/* --- Mobile optimization (CSS-only) --- */
+@media (max-width: 640px) {
+  header { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+  header h1 { font-size: 14px; }
+
+  /* Put search on its own line, full width */
+  #searchBox { width: 100% !important; max-width: none !important; flex: 1 1 100%; order: 3; }
+
+  /* Build info becomes smaller and wraps */
+  #buildInfo { flex: 1 1 100%; order: 4; font-size: 11px; }
+
+  /* Buttons a bit smaller */
+  .btn { padding: 7px 9px; border-radius: 12px; font-size: 12px; }
+  .close { padding: 7px 9px; border-radius: 12px; font-size: 12px; }
+
+  .tabs { padding: 10px 12px; gap: 8px; }
+  .tab { padding: 8px 12px; font-size: 13px; }
+
+  .wrap { padding: 0 12px 16px; }
+  .grid { gap: 10px; }
+
+  /* Cards: stack price/date under the name */
+  .card { padding: 10px; border-radius: 16px; }
+  .topline { flex-direction: column; align-items: flex-start; }
+  .total { margin-top: 6px; }
+
+  .pills { gap: 6px; }
+  .pill { font-size: 11px; padding: 4px 8px; }
+
+  /* Modals / bottom sheet: use more of the screen */
+  .modalBackdrop { align-items: stretch; }
+  .sheet { max-height: 92vh; padding: 12px; border-radius: 16px 16px 0 0; }
+
+  /* Key/value table: narrower label column */
+  .kv { grid-template-columns: 92px 1fr; font-size: 12px; }
+
+  /* Inputs full width */
+  .input { width: 100%; max-width: none; }
+
+  /* Items: reduce thumbnail, allow long names to wrap */
+  .item { padding: 8px; gap: 8px; }
+  .thumb { width: 44px; height: 44px; border-radius: 10px; }
+  .itName { font-size: 13px; word-break: break-word; }
+  .itOpt { font-size: 11px; }
+  .pickCb { width: 20px; height: 20px; margin-top: 2px; }
+}
+
+
+    /* --- Mobile compact card layout (Option D) --- */
+    @media (max-width: 520px) {
+      header { padding: 10px 12px; gap: 8px; }
+      .tabs { padding: 10px 12px; gap: 6px; }
+      .wrap { padding: 0 12px 14px; }
+
+      .card { padding: 10px; border-radius: 14px; }
+      .topline { display: flex; flex-direction: column; gap: 6px; }
+
+      /* Line 1: Order + Customer in one compact line */
+      .leftCol { line-height: 1.2; }
+      .leftCol .ordno { display: inline; font-size: 14px; }
+      .leftCol .name { display: inline; font-size: 14px; margin-top: 0; font-weight: 700; }
+      .leftCol .name:before { content: "  "; }
+
+      /* Line 2: Amount + Date on one line */
+      .rightCol { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; }
+      .rightCol .total { font-size: 14px; font-weight: 900; }
+      .rightCol .muted { font-size: 12px; }
+
+      /* Pills become compact badges */
+      .pills { margin-top: 8px; gap: 6px; }
+      .pill { font-size: 11px; padding: 3px 7px; border-radius: 999px; }
+    }
+
+
+    /* --- Step 5: Mobile polish (CSS-only) --- */
+    /* Safer layering: modals must always sit above cards on mobile */
+    .modalBackdrop { z-index: 1000; }
+    .sheet { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+
+    /* Better tap feedback */
+    .card:active { transform: translateY(1px); }
+
+    /* Mobile-first refinements */
+    @media (max-width: 520px) {
+      body { background:#f4f6f8; }
+      header {
+        padding: 10px 12px;
+        gap: 8px;
+      }
+      header h1 { font-size: 18px; }
+      /* Make right side less cramped */
+      #buildInfo { font-size: 11px; line-height: 1.2; }
+
+      .btn {
+        padding: 9px 12px;
+        border-radius: 12px;
+      }
+
+      .tabs { padding: 10px 12px; gap: 10px; }
+      .tab { padding: 10px 14px; border-radius: 14px 14px 0 0; }
+
+      .wrap { padding: 0 12px 18px; }
+      .grid { gap: 12px; }
+
+      .card {
+        border-radius: 18px;
+        padding: 12px;
+        border-color: rgba(0,0,0,.08);
+        box-shadow: 0 1px 0 rgba(0,0,0,.04), 0 10px 24px rgba(0,0,0,.05);
+      }
+
+      /* Keep the top line readable */
+      .ordno { font-size: 20px; letter-spacing: .2px; }
+      .total { font-size: 20px; }
+      .name { font-size: 18px; line-height: 1.15; }
+
+      /* Prevent long names from breaking layout */
+      .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+      .pills { gap: 6px; margin-top: 10px; }
+      .pill { padding: 6px 10px; font-size: 12px; }
+
+      /* Reduce visual noise for hint/debug line */
+      #hint { font-size: 12px; color: #7a7a7a; }
+    }
+
+/* ===== WhatsApp theme readability hotfix (override) ===== */
+header{
+  background: linear-gradient(90deg, #075E54, #128C7E) !important;
+  color:#fff !important;
+}
+header h1{ color:#fff !important; }
+#buildInfo{ color: rgba(255,255,255,.85) !important; }
+header .muted{ color: rgba(255,255,255,.82) !important; }
+
+/* Header buttons (Settings/Refresh) */
+header .btn{
+  background: rgba(255,255,255,.14) !important;
+  border-color: rgba(255,255,255,.28) !important;
+  color:#fff !important;
+}
+header .btn:hover{ background: rgba(255,255,255,.20) !important; }
+header .btn[disabled]{ opacity:.55 !important; }
+
+/* Search input: keep high contrast on dark header */
+header input,
+header .input,
+#searchInput{
+  background: rgba(255,255,255,.96) !important;
+  color:#111 !important;
+  border-color: rgba(0,0,0,.10) !important;
+  box-shadow: 0 2px 10px rgba(0,0,0,.10) !important;
+}
+header input::placeholder,
+header .input::placeholder,
+#searchInput::placeholder{
+  color:#6b7280 !important;
+}
+
+/* Tabs band should not get covered and should feel connected */
+.tabs{
+  background: linear-gradient(90deg, #075E54, #128C7E) !important;
+  padding-top: 10px !important;
+  padding-bottom: 10px !important;
+  position: sticky;
+  top: 52px; /* keep below header */
+  z-index: 40;
+}
+.tab{
+  background: rgba(255,255,255,.14) !important;
+  border-color: rgba(255,255,255,.28) !important;
+  color:#fff !important;
+}
+.tab.active{
+  background: #25D366 !important;
+  border-color: #25D366 !important;
+  color:#0b2b22 !important;
+}
+
+/* === WhatsApp vibe: card theme (readable) === */
+:root{
+  --wa-header:#075E54;
+  --wa-accent:#25D366;
+  --wa-accent-2:#128C7E;
+  --wa-bg:#E9F5EF;
+  --wa-card:#FFFFFF;
+  --wa-text:#0b1b14;
+  --wa-muted:rgba(11,27,20,.62);
+  --wa-border:rgba(11,27,20,.10);
+  --wa-shadow:0 6px 18px rgba(0,0,0,.06);
+}
+
+body{ background: var(--wa-bg); color: var(--wa-text); }
+.muted{ color: var(--wa-muted); }
+
+/* Cards */
+.card{
+  position:relative;
+  background: var(--wa-card);
+  border:1px solid var(--wa-border);
+  border-radius:18px;
+  box-shadow: var(--wa-shadow);
+  padding:14px 14px 12px 18px; /* extra left room for accent bar */
+  overflow:hidden;
+}
+.card::before{
+  content:"";
+  position:absolute;
+  left:0; top:0; bottom:0;
+  width:6px;
+  background: var(--accent, var(--wa-accent));
+}
+.card[data-status="open"]{ --accent: var(--wa-accent); }
+.card[data-status="closed"]{ --accent: var(--wa-accent-2); }
+.card[data-status="cancelled"]{ --accent: #e74c3c; }
+
+.cardHead{ display:block; }
+.cardRow1{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:12px;
+}
+.cardRow2{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:10px;
+  margin-top:6px;
+}
+.ordno{ letter-spacing:.2px; }
+.total{ font-weight:900; }
+.cardDt{ font-variant-numeric: tabular-nums; }
+
+.pills{ margin-top:10px; gap:8px; }
+.pill{
+  border-color: rgba(11,27,20,.12);
+  background: rgba(255,255,255,.65);
+}
+.pill.ok{
+  border-color: rgba(37,211,102,.35);
+  background: rgba(37,211,102,.12);
+}
+.pill.warn{
+  border-color: rgba(255,194,66,.45);
+  background: rgba(255,194,66,.14);
+}
+.pill.bad{
+  border-color: rgba(231,76,60,.40);
+  background: rgba(231,76,60,.12);
+}
+
+/* Touch feedback */
+.card:active{ transform: translateY(1px); }
+
+/* Mobile tuning */
+@media (max-width: 520px){
+  .wrap{ padding-left:12px; padding-right:12px; }
+  .card{ padding:12px 12px 10px 16px; border-radius:16px; }
+  .card::before{ width:5px; }
+  .pills{ margin-top:8px; }
+  .pill{ font-size:12px; padding:5px 10px; }
+}
+
+  /* Ensure header/tabs remain above cards while scrolling */
+  header{ z-index: 50; }
+  .tabs{ z-index: 49; }
+
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Pick Queue</h1>
+    <div class="grow"></div>
+    <input class="input" id="searchBox" placeholder="Zoek order of klant…" style="width:240px;max-width:46vw;" />
+    <span class="muted" id="buildInfo">not connected</span>
+    <button class="btn" id="btnSettings">Settings</button>
+    <button class="btn" id="btnRefresh"><span class="btnLabel">Refresh</span><span class="spinner" aria-hidden="true"></span></button>
+  </header>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="open" id="tabOpen">Open<span class="badge" id="badgeOpen">0</span></button>
+    <button class="tab" data-tab="ready" id="tabReady">Ready<span class="badge" id="badgeReady">0</span></button>
+    <button class="tab" data-tab="closed" id="tabClosed">Afgehandeld<span class="badge" id="badgeClosed">0</span></button>
+  </div>
+
+  <div class="wrap">
+    <div class="muted" id="hint"></div>
+    <div class="muted" id="debugInfo" style="margin-top:4px;"></div>
+    <div class="grid" id="listOpen"></div>
+    <div class="grid" id="listReady" style="display:none;"></div>
+    <div class="grid" id="listClosed" style="display:none;"></div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modalBackdrop" id="settingsModal">
+    <div class="sheet">
+      <div class="row">
+        <h2>Settings</h2>
+        <button class="close" id="closeSettings">Close</button>
+      </div>
+      <div class="sec">
+        <div class="kv">
+          <div class="muted">API URL</div>
+          <div>
+            <input class="input" id="apiBase" placeholder="https://script.google.com/macros/s/.../exec" />
+            <div class="muted" style="margin-top:6px;">Tip: plak de Web App /exec URL hier.</div>
+          </div>
+        </div>
+        <div style="margin-top:10px; display:flex; gap:8px;">
+          <button class="btn" id="btnTestPing">Test ping</button>
+          <button class="btn" id="btnSaveApi">Save</button>
+        </div>
+        <div class="muted" id="pingResult" style="margin-top:10px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Order Detail Modal -->
+  <div class="modalBackdrop" id="orderModal">
+    <div class="sheet">
+      <div class="row">
+        <h2 id="odTitle">Order</h2>
+        <button class="close" id="closeOrder">Close</button>
+      </div>
+
+      <div class="sec">
+        <div class="kv" id="odKV"></div>
+      </div>
+
+      <div class="sec">
+        <div class="row" style="margin-bottom:10px;">
+          <strong>WhatsApp</strong>
+          <span class="muted" id="waStatusText">—</span>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn" id="btnWhatsApp" disabled>WhatsApp klant</button>
+          <button class="btn" id="btnToggleWA">Toggle WA sent</button>
+        </div>
+
+        <div class="muted" id="waPrep" style="display:none;margin-top:8px;">Bericht: —</div>
+
+        <div class="muted" id="waResult" style="margin-top:10px;"></div>
+      </div>
+
+
+      <div class="sec">
+        <div class="row" style="margin-bottom:10px;">
+          <strong>Items</strong>
+          <span class="muted" id="odItemsCount"></span>
+          <span class="muted" id="odPickStatus"></span>
+        </div>
+        <div class="items" id="odItems"></div>
+      </div>
+
+      <div class="sec" id="odActionsSec">
+        <div class="row" style="margin-bottom:10px;">
+          <strong>Afhandeling</strong>
+          <span class="muted" id="odStatusHint">—</span>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn" id="btnMarkDone" disabled>Afgehandeld</button>
+          <button class="btn" id="btnCancel">Cancel</button>
+        </div>
+
+        <div id="cancelBox" style="display:none; margin-top:10px;">
+          <div class="muted" style="margin-bottom:6px;">Reden (verplicht bij cancel)</div>
+          <textarea id="cancelNote" rows="3" style="width:100%; padding:10px; border:1px solid rgba(0,0,0,.15); border-radius:12px;"></textarea>
+          <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
+            <button class="btn" id="btnConfirmCancel">Bevestig Cancel</button>
+            <button class="btn" id="btnCancelBack">Terug</button>
+          </div>
+        </div>
+
+        <div class="muted" id="odActionResult" style="margin-top:10px;"></div>
+      </div>
+
+    </div>
+  </div>
+
+<script>
+  // --- Basic state ---
+  const LS_KEY = "pq_api_base_v1";
+  const DEBUG = /(?:\\?|&)debug=1(?:&|$)/.test(location.search);
+
+  let currentTab = "open";
+      // ---------- Client-side WhatsApp config (fast) ----------
+      const APP_CONFIG = {
+        storeName: "KevinJuices",
+        pickupLink: "https://maps.app.goo.gl/PJxe7u889CFKQzmy8",
+        pickupHoursText: `Ma–Vr: 12:00 – 20:00
+Za: 09:00 – 17:00
+*Zon en Feestdagen: Gesloten*`,
+        paymentMethodsText: `* Contant
+* POS (pin)`,
+        waTemplateCustomer: `Hi {{CustomerFirstName}},
+
+Dank je wel voor je bestelling bij {{StoreName}}
+We hebben deze in goede orde ontvangen en zetten het voor je klaar.
+
+*Bestellingsoverzicht*
+Order#: *{{OrderNumber}}*
+
+{{OrderItemsText}}
+
+Totaalbedrag: *{{OrderTotalSRDText}}*
+
+*Betaling*
+Betalen kan bij afhalen via:
+{{PaymentMethodsText}}
+
+*Afhaaladres*
+{{PickupLink}}
+
+Zodra u arriveert, ziet u het gebouw van de cambio. Loop of rijd door tot het einde van het gebouw, waar u een grindgedeelte met kokosbomen ziet. U kunt daar parkeren bij de glazen deur. Wij helpen u daar graag verder.
+
+*Afhaaltijden*
+{{PickupHoursText}}
+
+Tot zo!
+Team {{StoreName}}`
+      };
+  let lastOrders = [];
+  let openPool = []; // open orders from server (includes Open + Ready subsets)
+  let closedPool = []; // closed orders from server
+  let cacheOpen = null;
+  let cacheClosed = null;
+
+
+  let openVersion = 0;
+  let closedVersion = 0;
+  const renderSigByTab = { open: null, ready: null, closed: null };
+  // Cache control (prevents refetch + duplicate in-flight calls)
+  let openDirty = true;
+  let closedDirty = true;
+  let openLoading = null;   // Promise or null
+  let closedLoading = null; // Promise or null
+
+  const tabCountCache = { open: null, ready: null, closed: null };
+  const waCache = new Map();
+  const waInFlight = new Map();
+  let searchQuery = "";
+const CLOSED_LOOKBACK_DAYS_CLIENT = 7; // Afgehandeld shows last N days
+function msFromAny_(v){
+  try{
+    if (!v) return 0;
+    if (v instanceof Date) return v.getTime();
+    if (typeof v === "number") return v;
+    const t = Date.parse(String(v));
+    return isNaN(t) ? 0 : t;
+  }catch(e){ return 0; }
+}
+// Status buckets (Phase 1)
+  const CLOSED_STATUSES = new Set(["closed","delivered","pickedup","cancelled"]);
+
+  function normStatus_(s){ return String(s || "").trim().toLowerCase(); }
+  function isClosedLike_(o){ return CLOSED_STATUSES.has(normStatus_(o && o.OrderStatus)); }
+  function isReady_(o){ return !!(o && o.WhatsAppSent) && !isClosedLike_(o); }
+  function isOpen_(o){ return !isClosedLike_(o) && !isReady_(o); }
+
+  async function refreshTabCount_(tab) {
+    try {
+      // Prefer local cache when available to avoid extra API calls
+      if (tab === "closed") {
+        if (!closedDirty && Array.isArray(cacheClosed)) {
+          const count = Array.isArray(closedPool) ? closedPool.length : (cacheClosed ? cacheClosed.length : 0);
+          tabCountCache.closed = count;
+          updateTabBadge_("closed", count);
+          return;
+        }
+        const res = await api("getClosedOrders");
+        if (!res || !res.ok) return;
+        const count = Array.isArray(res.orders) ? res.orders.length : 0;
+        tabCountCache.closed = count;
+        updateTabBadge_("closed", count);
+        return;
+      }
+
+// open/ready are derived from OPEN orders list (single call)
+      const res = await api("getOpenOrders");
+      if (!res || !res.ok) return;
+      const arr = Array.isArray(res.orders) ? res.orders : [];
+      const openCount = arr.filter(isOpen_).length;
+      const readyCount = arr.filter(isReady_).length;
+      tabCountCache.open = openCount;
+      tabCountCache.ready = readyCount;
+      updateTabBadge_("open", openCount);
+      updateTabBadge_("ready", readyCount);
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  function getApiBase() {
+    return (localStorage.getItem(LS_KEY) || "").trim();
+  }
+  function normalizeApiBase_(v) {
+    const raw = (v || "").trim();
+    if (!raw) return "";
+    try {
+      const u = new URL(raw);
+      u.search = "";
+      u.hash = "";
+      return u.toString();
+    } catch (e) {
+      // If it's not a valid URL, keep as-is (will error later in api())
+      return raw;
+    }
+  }
+
+  function setApiBase(v) {
+    localStorage.setItem(LS_KEY, normalizeApiBase_(v));
+  }
+
+  // --- JSONP helper ---
+  function jsonp(url) {
+    return new Promise((resolve, reject) => {
+      const cbName = "cb_" + Math.random().toString(36).slice(2);
+      const script = document.createElement("script");
+      const sep = url.includes("?") ? "&" : "?";
+      script.src = url + sep + "callback=" + cbName + "&_=" + Date.now();
+      script.onerror = () => {
+        cleanup();
+        reject(new Error("JSONP load error"));
+      };
+      window[cbName] = (data) => {
+        cleanup();
+        resolve(data);
+      };
+      function cleanup() {
+        try { delete window[cbName]; } catch(e) { window[cbName] = undefined; }
+        if (script && script.parentNode) script.parentNode.removeChild(script);
+      }
+      document.body.appendChild(script);
+    });
+  }
+
+  function api(action, params={}) {
+    const base = getApiBase();
+    if (!base) return Promise.reject(new Error("Missing API base URL. Open Settings."));
+    const u = new URL(base);
+
+    // IMPORTANT: make sure we don't accidentally reuse old query params
+    u.search = "";
+    u.hash = "";
+
+    u.searchParams.set("action", action);
+    for (const [k,v] of Object.entries(params)) u.searchParams.set(k, v);
+    return jsonp(u.toString());
+  }
+
+  // --- UI render ---
+  function pill(text, kind) {
+    const span = document.createElement("span");
+    span.className = "pill " + (kind || "");
+    span.textContent = text;
+    return span;
+  }
+  function createWAPill_(sent) {
+    const span = document.createElement("span");
+    span.className = "pill wa " + (sent ? "ok" : "warn");
+    const ico = sent
+      ? '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 16.2 4.9 11.9l1.4-1.4 2.9 2.9 8.6-8.6 1.4 1.4z"></path></svg>'
+      : '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"></path></svg>';
+    span.innerHTML = ico + "<span>WA</span>";
+    span.title = sent ? "WhatsApp: Sent" : "WhatsApp: Not sent";
+    return span;
+  }
+
+  function getListEl_(tab){
+    if (tab === "closed") return document.getElementById("listClosed");
+    if (tab === "ready") return document.getElementById("listReady");
+    return document.getElementById("listOpen");
+  }
+
+  function showTabContainers_(tab){
+    const lo = document.getElementById("listOpen");
+    const lr = document.getElementById("listReady");
+    const lc = document.getElementById("listClosed");
+    if (lo) lo.style.display = (tab === "open") ? "grid" : "none";
+    if (lr) lr.style.display = (tab === "ready") ? "grid" : "none";
+    if (lc) lc.style.display = (tab === "closed") ? "grid" : "none";
+  }
+
+  function renderList(orders, tab) {
+    const list = getListEl_(tab || currentTab);
+    list.innerHTML = "";
+
+    if (!orders.length) {
+      const hint = document.getElementById("hint");
+      if (currentTab === "open") hint.textContent = "📭 Geen open orders.";
+      else if (currentTab === "ready") hint.textContent = "📦 Geen orders in Ready.";
+      else hint.textContent = "✅ Geen afgehandelde orders in deze periode.";
+      return;
+    }
+    document.getElementById("hint").textContent = "";
+
+    orders.forEach(o => {
+      const card = document.createElement("div");
+      card.className = "card";
+      const stKey = normStatus_(o.OrderStatus || "Open");
+      const statusKey = (stKey === "cancelled") ? "cancelled" : ((stKey === "" || stKey === "open") ? "open" : "closed");
+      card.dataset.status = statusKey;
+      card.onclick = () => openOrder(o.OrderNumber);
+
+      const head = document.createElement("div");
+      head.className = "cardHead";
+
+      const createdDisp = formatDateDisplay_(o.CreatedAt || "");
+
+      head.innerHTML = `
+        <div class="cardRow1">
+          <div class="ordno">${escapeHtml(o.OrderNumber || "")}</div>
+          <div class="total">${formatSRD(o.OrderTotalSRD)}</div>
+        </div>
+        <div class="cardRow2">
+          <div class="name">${escapeHtml(o.CustomerName || "")}</div>
+          <div class="muted cardDt">${escapeHtml(createdDisp)}</div>
+        </div>
+      `;
+
+      const pills = document.createElement("div");
+      pills.className = "pills";
+
+      pills.appendChild(createWAPill_(!!o.WhatsAppSent));
+
+      const pay = (o.PaymentStatus || "").toString().trim();
+      pills.appendChild(
+        pill("Pay: " + (pay ? pay : "—"), pay === "Paid" ? "ok" : (pay === "Unpaid" ? "warn" : ""))
+      );
+
+      const st = (o.OrderStatus || "Open").toString().trim() || "Open";
+      pills.appendChild(
+        pill("Status: " + st, st === "Cancelled" ? "bad" : (st === "Closed" || st === "Delivered" || st === "PickedUp" ? "ok" : ""))
+      );
+
+      card.appendChild(head);
+      card.appendChild(pills);
+      list.appendChild(card);
+    });
+  }
+
+  function filterOrders_(orders) {
+    const q = (searchQuery || "").trim().toLowerCase();
+    if (!q) return orders || [];
+    return (orders || []).filter(o => {
+      const on = String(o.OrderNumber || "").toLowerCase();
+      const cn = String(o.CustomerName || "").toLowerCase();
+      return on.includes(q) || cn.includes(q);
+    });
+  }
+
+  function getSearchBase_() {
+    const q = (searchQuery || "").trim();
+    if (!q) return (lastOrders || []);
+    if (currentTab === "closed") return (lastOrders || []);
+    // open/ready: search in BOTH open + ready (openPool = open orders from server)
+    if (openPool && openPool.length) return openPool;
+    if (typeof cacheOpen !== "undefined" && Array.isArray(cacheOpen) && cacheOpen.length) return sortNewestFirst_(cacheOpen);
+    return (lastOrders || []);
+  }
+
+  function renderCurrent_() {
+    const tab = currentTab;
+    showTabContainers_(tab);
+
+    const ver = (tab === "closed") ? closedVersion : openVersion;
+    const sig = tab + "|" + ((searchQuery || "").trim()) + "|" + String(ver);
+    const listEl = getListEl_(tab);
+
+    // If nothing relevant changed, just swap containers without rebuilding DOM
+    if (listEl && renderSigByTab[tab] === sig && listEl.dataset && listEl.dataset.rendered === "1") {
+      return;
+    }
+
+    const orders = filterOrders_(getSearchBase_());
+    renderList(orders, tab);
+
+    if (listEl && listEl.dataset) listEl.dataset.rendered = "1";
+    renderSigByTab[tab] = sig;
+  }
+
+
+  
+function filterClosed_(orders){
+  const arr = Array.isArray(orders) ? orders : [];
+  const cutoff = Date.now() - (CLOSED_LOOKBACK_DAYS_CLIENT * 24 * 60 * 60 * 1000);
+  return arr.filter(o => {
+    const ms = msFromAny_(o && (o.StatusUpdatedAt || o.CreatedAt));
+    return ms >= cutoff;
+  });
+}
+
+function filterByTab_(orders){
+    const arr = Array.isArray(orders) ? orders : [];
+    if (currentTab === "closed") {
+      const cutoff = Date.now() - (CLOSED_LOOKBACK_DAYS_CLIENT * 24 * 60 * 60 * 1000);
+      return arr.filter(o => {
+        const ms = msFromAny_(o && (o.StatusUpdatedAt || o.CreatedAt));
+        return ms >= cutoff;
+      });
+    }
+if (currentTab === "ready") return arr.filter(isReady_);
+    return arr.filter(isOpen_); // open tab
+  }
+
+  function formatSRD(v) {
+    const n = Number(v || 0);
+    return "SRD " + n.toLocaleString("nl-NL", { maximumFractionDigits: 2, useGrouping: false });
+  }
+
+  function formatDateDisplay_(s) {
+    if (!s) return "";
+    const raw = String(s).trim();
+    if (!raw) return "";
+    try {
+      if (/^\\d{4}-\\d{2}-\\d{2}T/.test(raw)) {
+        const d = new Date(raw);
+        const date = d.toLocaleDateString("nl-NL", { timeZone: "America/Paramaribo" });
+        const time = d.toLocaleTimeString("nl-NL", { timeZone: "America/Paramaribo", hour: "2-digit", minute: "2-digit" });
+        return `${date} · ${time}`;
+      }
+      const m = raw.match(/^(\\d{2}-\\d{2}-\\d{4})[\\s,]+(\\d{2}:\\d{2})/);
+      if (m) return `${m[1]} · ${m[2]}`;
+      return raw;
+    } catch (e) {
+      return raw;
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, m => ({
+      "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#039;"
+    }[m]));
+  }
+
+  function setDebug_(msg) {
+    if (!DEBUG) { const el = document.getElementById("debugInfo"); if (el) el.textContent = ""; return; }
+    const el = document.getElementById("debugInfo");
+    if (el) el.textContent = msg || "";
+  }
+
+  // --- Tabs & load ---
+  async function loadBuildInfo() {
+    try {
+      const res = await api("ping");
+      if (res && res.ok) {
+        document.getElementById("buildInfo").textContent = `${res.build} • ${res.time}`;
+      } else {
+        document.getElementById("buildInfo").textContent = "ping failed";
+      }
+    } catch (e) {
+      document.getElementById("buildInfo").textContent = "not connected";
+    }
+  }
+
+  function sortNewestFirst_(orders) {
+    return (orders || []).slice().sort((a, b) => {
+      const ta = Date.parse((a.StatusUpdatedAt || a.CreatedAt) || 0);
+      const tb = Date.parse((b.StatusUpdatedAt || b.CreatedAt) || 0);
+      return tb - ta;
+    });
+  }
+
+  function updateAllBadgesFromOpenList_(openList){
+    const arr = Array.isArray(openList) ? openList : [];
+    const openCount = arr.filter(isOpen_).length;
+    const readyCount = arr.filter(isReady_).length;
+    tabCountCache.open = openCount;
+    tabCountCache.ready = readyCount;
+    updateTabBadge_("open", openCount);
+    updateTabBadge_("ready", readyCount);
+  }
+
+    function applyTabView_(opts = {}) {
+    const prefetch = opts.prefetch !== false;
+
+    if (currentTab === "closed") {
+      lastOrders = filterClosed_(closedPool);
+    } else {
+      lastOrders = filterByTab_(openPool);
+    }
+
+    tabCountCache[currentTab] = lastOrders.length;
+    updateTabBadge_(currentTab, lastOrders.length);
+
+    setDebug_(`tab=${currentTab} • total=${lastOrders.length} • q="${searchQuery}"`);
+    renderCurrent_();
+
+    if (prefetch) prefetchTopDetails_(lastOrders);
+  }
+
+  async function ensureOpenData_(force = false) {
+    if (!force && !openDirty && Array.isArray(cacheOpen)) return;
+    if (openLoading) return openLoading;
+
+    openLoading = (async () => {
+      const res = await api("getOpenOrders");
+      if (!res || !res.ok) throw new Error((res && res.error) || "API error (getOpenOrders)");
+
+      cacheOpen = res.orders || [];
+      openPool = sortNewestFirst_(cacheOpen);
+// Update open/ready badges from cached dataset
+      const openCount = openPool.filter(isOpen_).length;
+      const readyCount = openPool.filter(isReady_).length;
+      tabCountCache.open = openCount;
+      tabCountCache.ready = readyCount;
+      updateTabBadge_("open", openCount);
+      updateTabBadge_("ready", readyCount);
+
+      openDirty = false;
+    openVersion += 1;
+    renderSigByTab.open = null;
+    renderSigByTab.ready = null;
+    })();
+
+    try { await openLoading; }
+    finally { openLoading = null; }
+  }
+
+  async function ensureClosedData_(force = false) {
+    if (!force && !closedDirty && Array.isArray(cacheClosed)) return;
+    if (closedLoading) return closedLoading;
+
+    closedLoading = (async () => {
+      const res = await api("getClosedOrders");
+      if (!res || !res.ok) throw new Error((res && res.error) || "API error (getClosedOrders)");
+
+      cacheClosed = res.orders || [];
+      closedPool = sortNewestFirst_(cacheClosed);
+tabCountCache.closed = closedPool.length;
+      updateTabBadge_("closed", closedPool.length);
+
+      closedDirty = false;
+    closedVersion += 1;
+    renderSigByTab.closed = null;
+    })();
+
+    try { await closedLoading; }
+    finally { closedLoading = null; }
+  }
+
+  async function loadCurrentTab_(opts = {}) {
+    const force = !!opts.force;
+    const showSpinner = !!opts.showSpinner;
+    const btn = document.getElementById("btnRefresh");
+    if (showSpinner && btn) { btn.classList.add("loading"); btn.disabled = true; }
+
+    try {
+      if (currentTab === "closed") await ensureClosedData_(force);
+      else await ensureOpenData_(force);
+
+      applyTabView_({ prefetch: true });
+    } finally {
+      if (showSpinner && btn) { btn.classList.remove("loading"); btn.disabled = false; }
+    }
+  }
+
+async function loadOrders() {
+    // Backward compatibility for existing callers
+    await loadCurrentTab_({ force: false, showSpinner: false });
+  }
+
+function setTab(tab) {
+    const next = (tab === "closed" || tab === "ready") ? tab : "open";
+    currentTab = next;
+
+    const openBtn = document.getElementById("tabOpen");
+    const readyBtn = document.getElementById("tabReady");
+    const closedBtn = document.getElementById("tabClosed");
+    if (openBtn) openBtn.classList.toggle("active", currentTab === "open");
+    if (readyBtn) readyBtn.classList.toggle("active", currentTab === "ready");
+    if (closedBtn) closedBtn.classList.toggle("active", currentTab === "closed");
+
+    // Instant feedback using cache when available (no refetch, avoid rebuild)
+    showTabContainers_(currentTab);
+    const listEl = getListEl_(currentTab);
+    if (listEl && listEl.children && listEl.children.length) return;
+
+    // If container is empty, render from cache if available
+    if (currentTab === "closed" && cacheClosed) {
+      lastOrders = filterClosed_(cacheClosed);
+      renderCurrent_();
+    } else if ((currentTab === "open" || currentTab === "ready") && cacheOpen) {
+      lastOrders = filterByTab_(cacheOpen);
+      renderCurrent_();
+    }
+
+  }
+
+
+  function updateTabBadge_(tab, count) {
+    try {
+      const t = (tab === "ready") ? "ready" : ((tab === "closed") ? "closed" : "open");
+      const n = (typeof count === "number") ? count : 0;
+      const id = (t === "open") ? "badgeOpen" : (t === "ready" ? "badgeReady" : "badgeClosed");
+      const el = document.getElementById(id);
+      if (el) el.textContent = String(n);
+    } catch (e) {}
+  }
+
+  // --- Order detail ---
+  async function openOrder(orderNumber) {
+    try {
+      const modal = document.getElementById("orderModal");
+      modal.classList.add("show");
+      document.getElementById("odTitle").textContent = "Order " + orderNumber;
+      document.getElementById("odKV").innerHTML = `<div class="muted">Loading</div><div>…</div>`;
+      document.getElementById("odItems").innerHTML = "";
+      document.getElementById("odItemsCount").textContent = "";
+
+      const cached = getCachedOrderDetail_(orderNumber);
+      if (cached) {
+        const oCached = cached;
+        currentOrder = oCached;
+        initPickState_(currentOrder);
+
+        const btnWA = document.getElementById("btnWhatsApp");
+        if (btnWA) btnWA.disabled = true;
+        setWAPrepText_("", false);
+        setWAUI(currentOrder);
+        const waResEl = document.getElementById("waResult");
+        if (waResEl) waResEl.textContent = "";
+        setWAPrepText_("", false);
+
+        applyOrderToModal_(oCached);
+        updateOrderActionsUI_();
+
+        prefetchWAMsg(currentOrder.OrderNumber)
+          .then(() => {
+            if (currentOrder && currentOrder.OrderNumber === oCached.OrderNumber) {
+              const btn = document.getElementById("btnWhatsApp");
+              if (btn) btn.disabled = false;
+              setWAPrepText_("", false);
+            }
+          })
+          .catch(() => {
+            if (currentOrder && currentOrder.OrderNumber === oCached.OrderNumber) {
+              const btn = document.getElementById("btnWhatsApp");
+              if (btn) btn.disabled = true;
+              setWAPrepText_("WhatsApp bericht niet beschikbaar", true);
+            }
+          });
+
+        prefetchOrderDetail_(orderNumber).then(fresh => {
+          if (fresh && currentOrder && currentOrder.OrderNumber === fresh.OrderNumber) {
+            initPickState_(fresh);
+            applyOrderToModal_(fresh);
+          }
+        }).catch(()=>{});
+
+        return;
+      }
+
+      const res = await api("getOrder", { orderNumber });
+      if (!res || !res.ok) throw new Error((res && res.error) || "API error");
+
+      const o = res.order || {};
+      currentOrder = o;
+      initPickState_(currentOrder);
+
+      const btnWA = document.getElementById("btnWhatsApp");
+      if (btnWA) btnWA.disabled = true;
+      setWAPrepText_("", false);
+      setWAUI(currentOrder);
+      const waResEl = document.getElementById("waResult");
+      if (waResEl) waResEl.textContent = "";
+      setWAPrepText_("", false);
+
+      prefetchWAMsg(currentOrder.OrderNumber)
+        .then(() => {
+          if (currentOrder && currentOrder.OrderNumber === o.OrderNumber) {
+            const btn = document.getElementById("btnWhatsApp");
+            if (btn) btn.disabled = false;
+            setWAPrepText_("", false);
+          }
+        })
+        .catch(() => {
+          if (currentOrder && currentOrder.OrderNumber === o.OrderNumber) {
+            const btn = document.getElementById("btnWhatsApp");
+            if (btn) btn.disabled = true;
+            setWAPrepText_("WhatsApp bericht niet beschikbaar", true);
+          }
+        });
+
+      setCachedOrderDetail_(o);
+      applyOrderToModal_(o);
+      updateOrderActionsUI_();
+
+    } catch (e) {
+      document.getElementById("odKV").innerHTML = `<div class="muted">Error</div><div>${escapeHtml(e.message || String(e))}</div>`;
+    }
+  }
+
+  function addKV(container, k, v) {
+    const a = document.createElement("div");
+    a.className = "muted";
+    a.textContent = k;
+    const b = document.createElement("div");
+    b.textContent = (v === null || v === undefined) ? "" : String(v);
+    container.appendChild(a);
+    container.appendChild(b);
+  }
+
+  function formatOptions(options) {
+    if (!options) return "";
+    if (Array.isArray(options)) {
+      return options.map(o => (o.name && o.value) ? `${o.name}: ${o.value}` : "").filter(Boolean).join(" · ");
+    }
+    if (typeof options === "object") {
+      return Object.entries(options).map(([k,v]) => `${k}: ${v}`).join(" · ");
+    }
+    return String(options);
+  }
+
+  function firstImageUrl(it) {
+    return it.thumbUrl || it.imageUrl || (Array.isArray(it.altImageUrls) ? it.altImageUrls[0] : "") || "";
+  }
+
+  // --- Modal controls ---
+  const settingsModal = document.getElementById("settingsModal");
+  document.getElementById("btnSettings").onclick = () => {
+    document.getElementById("apiBase").value = getApiBase();
+    document.getElementById("pingResult").textContent = "";
+    settingsModal.classList.add("show");
+  };
+  document.getElementById("closeSettings").onclick = () => settingsModal.classList.remove("show");
+  settingsModal.addEventListener("click", (e) => { if (e.target === settingsModal) settingsModal.classList.remove("show"); });
+
+  document.getElementById("btnSaveApi").onclick = async () => {
+    setApiBase(document.getElementById("apiBase").value);
+    await loadBuildInfo();
+    await safeLoadOrders();
+    refreshTabCount_("open"); // will refresh open+ready
+    refreshTabCount_("closed");
+    setupWhatsAppButtons();
+    settingsModal.classList.remove("show");
+  };
+
+  document.getElementById("btnTestPing").onclick = async () => {
+    setApiBase(document.getElementById("apiBase").value);
+    const el = document.getElementById("pingResult");
+    el.textContent = "Testing…";
+    try {
+      const res = await api("ping");
+      el.textContent = res && res.ok ? `OK: ${res.build} @ ${res.time}` : `Fail: ${(res && res.error) || "unknown"}`;
+    } catch (e) {
+      el.textContent = "Error: " + (e.message || String(e));
+    }
+  };
+
+  const orderModal = document.getElementById("orderModal");
+  document.getElementById("closeOrder").onclick = () => orderModal.classList.remove("show");
+  orderModal.addEventListener("click", (e) => { if (e.target === orderModal) orderModal.classList.remove("show"); });
+
+  // --- v1 Afhandeling actions ---
+  (function wireOrderStatusButtons_(){
+    const btnDone = document.getElementById("btnMarkDone");
+    const btnCancel = document.getElementById("btnCancel");
+    const btnConfirmCancel = document.getElementById("btnConfirmCancel");
+    const btnCancelBack = document.getElementById("btnCancelBack");
+    const cancelBox = document.getElementById("cancelBox");
+    const cancelNote = document.getElementById("cancelNote");
+    const resultEl = document.getElementById("odActionResult");
+
+    if (btnDone) {
+      btnDone.onclick = async () => {
+        try {
+          if (resultEl) resultEl.textContent = "";
+          if (!currentOrder || !currentOrder.PickComplete) {
+            if (resultEl) resultEl.textContent = "⚠️ Pick is nog niet compleet.";
+            return;
+          }
+          await setOrderStatus_("Closed", "");
+        } catch (e) {
+          if (resultEl) resultEl.textContent = "❌ " + (e && e.message ? e.message : String(e));
+        }
+      };
+    }
+
+    if (btnCancel) {
+      btnCancel.onclick = () => {
+        if (resultEl) resultEl.textContent = "";
+        if (cancelBox) cancelBox.style.display = "block";
+        if (cancelNote) cancelNote.focus();
+      };
+    }
+
+    if (btnCancelBack) {
+      btnCancelBack.onclick = () => {
+        if (resultEl) resultEl.textContent = "";
+        resetCancelUI_();
+      };
+    }
+
+    if (btnConfirmCancel) {
+      btnConfirmCancel.onclick = async () => {
+        try {
+          if (resultEl) resultEl.textContent = "";
+          const note = (cancelNote ? String(cancelNote.value || "").trim() : "");
+          if (!note) {
+            if (resultEl) resultEl.textContent = "⚠️ Note is verplicht bij cancel.";
+            if (cancelNote) cancelNote.focus();
+            return;
+          }
+          await setOrderStatus_("Cancelled", note);
+        } catch (e) {
+          if (resultEl) resultEl.textContent = "❌ " + (e && e.message ? e.message : String(e));
+        }
+      };
+    }
+  })();
+
+  // tabs
+  async function onTabSwitch_(tab) {
+    setTab(tab);
+    // No refetch on tab switch; reuse cache unless marked dirty
+    try {
+      await loadCurrentTab_({ force: false, showSpinner: false });
+    } catch (e) {
+      document.getElementById("hint").textContent = "Error: " + (e.message || String(e));
+    }
+  }
+
+  document.getElementById("tabOpen").addEventListener("click", (ev) => { ev.preventDefault(); onTabSwitch_("open"); });
+  document.getElementById("tabReady").addEventListener("click", (ev) => { ev.preventDefault(); onTabSwitch_("ready"); });
+  document.getElementById("tabClosed").addEventListener("click", (ev) => { ev.preventDefault(); onTabSwitch_("closed"); });
+
+  document.getElementById("btnRefresh").onclick = async () => { await safeLoadOrders(); refreshTabCount_("open"); refreshTabCount_("closed"); };
+
+  async function safeLoadOrders(force = true) {
+    try {
+      await loadCurrentTab_({ force: !!force, showSpinner: true });
+    } catch (e) {
+      document.getElementById("hint").textContent = "Error loading orders: " + (e.message || String(e));
+      (document.getElementById("listOpen")||{}).innerHTML = "";
+      (document.getElementById("listReady")||{}).innerHTML = "";
+      (document.getElementById("listClosed")||{}).innerHTML = "";
+    }
+  }
+
+
+  // --- WhatsApp state ---
+  let currentOrder = null;
+  const waMsgCache = new Map(); // orderNumber -> message
+
+  // --- Pick checks state ---
+  let pickChecks = []; // boolean[] aligned to currentOrder.Items
+  let pickSaveTimer = null;
+
+  function normalizePickChecks_(items, checks) {
+    const n = Array.isArray(items) ? items.length : 0;
+    const out = new Array(n);
+    const src = Array.isArray(checks) ? checks : [];
+    for (let i = 0; i < n; i++) out[i] = !!src[i];
+    return out;
+  }
+
+function computePickComplete_(checks) {
+  const arr = Array.isArray(checks) ? checks : [];
+  if (!arr.length) return false;
+  for (let i = 0; i < arr.length; i++) {
+    if (!arr[i]) return false;
+  }
+  return true;
+}
+
+
+  function initPickState_(orderObj) {
+    const items = Array.isArray(orderObj && orderObj.Items) ? orderObj.Items : [];
+    pickChecks = normalizePickChecks_(items, orderObj && orderObj.PickChecks);
+    if (orderObj) orderObj.PickChecks = pickChecks;
+    updatePickUI_();
+  }
+
+  function updatePickUI_() {
+    const el = document.getElementById("odPickStatus");
+    if (!el) return;
+    if (!currentOrder) { el.textContent = ""; return; }
+    const done = !!currentOrder.PickComplete;
+    el.textContent = done ? "Pick: Complete ✅" : "Pick: Incompleet";
+    updateOrderActionsUI_();
+  }
+
+  function updateOrderActionsUI_() {
+    const hint = document.getElementById("odStatusHint");
+    const btnDone = document.getElementById("btnMarkDone");
+    const btnCancel = document.getElementById("btnCancel");
+    if (!hint || !btnDone || !btnCancel) return;
+
+    if (!currentOrder) {
+      hint.textContent = "—";
+      btnDone.disabled = true;
+      return;
+    }
+
+    const st = String(currentOrder.OrderStatus || "").trim() || "Open";
+    const alreadyClosed = (st === "Closed" || st === "Cancelled");
+    const pickComplete = !!currentOrder.PickComplete;
+
+    hint.textContent = `Status: ${st}` + (pickComplete ? " • PickComplete ✅" : " • PickComplete ❌");
+    btnDone.disabled = alreadyClosed || !pickComplete;
+  }
+
+  function resetCancelUI_() {
+    const box = document.getElementById("cancelBox");
+    if (box) box.style.display = "none";
+    const note = document.getElementById("cancelNote");
+    if (note) note.value = "";
+  }
+
+  async function setOrderStatus_(status, note) {
+  if (!currentOrder) throw new Error("No order selected");
+  const orderNumber = String(currentOrder.OrderNumber || "").trim();
+  if (!orderNumber) throw new Error("Missing OrderNumber");
+
+  const newStatus = String(status || "").trim();
+  const params = { orderNumber, status: newStatus };
+  if (note) params.note = String(note);
+
+  // Close modal quickly and update UI immediately (optimistic)
+  const modal = document.getElementById("orderModal");
+  if (modal) modal.classList.remove("show");
+  resetCancelUI_();
+
+  const resEl = document.getElementById("odActionResult");
+  if (resEl) resEl.textContent = `⏳ Status opslaan: ${newStatus}`;
+
+  // Optimistic move between tabs/lists
+  optimisticStatusUpdate_(
+    orderNumber,
+    { OrderStatus: newStatus },
+    api("setOrderStatus", params).then((res) => {
+      if (!res || !res.ok) throw new Error((res && res.error) || "Failed to set status");
+      return res;
+    }),
+    `✅ Status bijgewerkt: ${newStatus}`
+  );
+
+  // Mark caches dirty so a later manual refresh can reconcile server-side derived fields (optional)
+  openDirty = true;
+  closedDirty = true;
+}
+
+
+  function scheduleSavePickChecks_() {
+  if (!currentOrder) return;
+
+  // Optimistic: we already updated `pickChecks` in-memory on click.
+  // Reflect immediately in the current order object (for UI + caching).
+  currentOrder.PickChecks = pickChecks;
+
+  clearTimeout(pickSaveTimer);
+  pickSaveTimer = setTimeout(() => {
+    const orderNumber = String(currentOrder.OrderNumber || "").trim();
+    const payload = {
+      orderNumber,
+      checks: JSON.stringify(pickChecks)
+    };
+
+    const waRes = document.getElementById("waResult");
+    if (waRes) waRes.textContent = "Opslaan…";
+
+    background_(
+      api("setPickChecks", payload).then((res) => {
+        if (!res || !res.ok) throw new Error((res && res.error) || "Failed to save pick checks");
+        return res;
+      }),
+      (res) => {
+        // Server is source of truth for PickComplete calculation
+        currentOrder.PickComplete = computePickComplete_(pickChecks); currentOrder.PickChecks = pickChecks;
+        updatePickUI_();
+        if (waRes) waRes.textContent = "Opgeslagen ✅";
+        // keep list caches in sync (no refetch)
+        updateOrderInCaches_(orderNumber, { PickComplete: computePickComplete_(pickChecks), PickChecks: pickChecks });
+        applyTabView_({ prefetch: false });
+      },
+      (e) => {
+        if (waRes) waRes.textContent = "Pick save error: " + (e.message || String(e));
+      }
+    );
+  }, 250);
+}
+
+
+  // --- Order detail prefetch/cache ---
+  const DETAIL_PREFETCH_LIMIT = 8;
+  const detailCache = new Map(); // orderNumber -> orderDetailObject
+  const DETAIL_CACHE_SS_KEY = "pq_detail_cache_v1";
+
+  function loadDetailCacheFromSession_() {
+    try {
+      const raw = sessionStorage.getItem(DETAIL_CACHE_SS_KEY);
+      if (!raw) return;
+      const obj = JSON.parse(raw);
+      if (!obj || typeof obj !== "object") return;
+      Object.keys(obj).forEach(k => {
+        if (obj[k] && typeof obj[k] === "object") detailCache.set(k, obj[k]);
+      });
+    } catch (e) {}
+  }
+
+  function saveDetailCacheToSession_() {
+    try {
+      const entries = Array.from(detailCache.entries()).slice(0, 30);
+      const obj = {};
+      entries.forEach(([k,v]) => obj[k] = v);
+      sessionStorage.setItem(DETAIL_CACHE_SS_KEY, JSON.stringify(obj));
+    } catch (e) {}
+  }
+
+  function getCachedOrderDetail_(orderNumber) {
+    const key = String(orderNumber || "").trim();
+    if (!key) return null;
+    return detailCache.get(key) || null;
+  }
+
+  function setCachedOrderDetail_(orderObj) {
+    if (!orderObj) return;
+    const key = String(orderObj.OrderNumber || "").trim();
+    if (!key) return;
+    detailCache.set(key, orderObj);
+    saveDetailCacheToSession_();
+  }
+
+  async function prefetchOrderDetail_(orderNumber) {
+    const key = String(orderNumber || "").trim();
+    if (!key) return null;
+    if (detailCache.has(key)) return detailCache.get(key);
+    const res = await api("getOrder", { orderNumber: key });
+    if (res && res.ok && res.order) {
+      setCachedOrderDetail_(res.order);
+      warmImagesForOrder_(res.order);
+      return res.order;
+    }
+    return null;
+  }
+
+  function prefetchTopDetails_(orders) {
+    try {
+      if (!Array.isArray(orders) || !orders.length) return;
+      const top = orders.slice(0, DETAIL_PREFETCH_LIMIT)
+        .map(o => String(o.OrderNumber || "").trim())
+        .filter(Boolean);
+
+      top.forEach(n => {
+        if (detailCache.has(n)) return;
+        prefetchOrderDetail_(n).catch(()=>{});
+      });
+    } catch (e) {}
+  }
+
+  function warmImagesForOrder_(orderObj) {
+    try {
+      const items = Array.isArray(orderObj && orderObj.Items) ? orderObj.Items : [];
+      items.forEach(it => {
+        const urls = [];
+        if (it && it.thumbUrl) urls.push(it.thumbUrl);
+        if (it && it.imageUrl) urls.push(it.imageUrl);
+        if (it && Array.isArray(it.altImageUrls)) urls.push(...it.altImageUrls);
+        urls.filter(Boolean).slice(0,2).forEach(u => { const img = new Image(); img.src = u; });
+      });
+    } catch (e) {}
+  }
+
+  function applyOrderToModal_(o) {
+    const kv = document.getElementById("odKV");
+    kv.innerHTML = "";
+
+    addKV(kv, "Order", o.OrderNumber);
+    addKV(kv, "Naam", o.CustomerName);
+    addKV(kv, "Tel", o.CustomerPhone);
+    addKV(kv, "Email", o.CustomerEmail);
+    addKV(kv, "Total", formatSRD(o.OrderTotalSRD));
+    addKV(kv, "Status", o.OrderStatus);
+    addKV(kv, "WA", o.WhatsAppSent ? "Sent" : "Not sent");
+    addKV(kv, "Pick", o.PickComplete ? "Complete" : "Incompleet");
+
+    const items = Array.isArray(o.Items) ? o.Items : [];
+    pickChecks = normalizePickChecks_(items, o.PickChecks);
+    if (currentOrder && String(currentOrder.OrderNumber||"") === String(o.OrderNumber||"")) {
+      currentOrder.PickChecks = pickChecks;
+      currentOrder.PickComplete = !!o.PickComplete;
+    }
+    updatePickUI_();
+    document.getElementById("odItemsCount").textContent = `${items.length} item(s)`;
+
+    const itemsWrap = document.getElementById("odItems");
+    itemsWrap.innerHTML = "";
+    items.forEach((it, idx) => {
+      const row = document.createElement("div");
+      row.className = "item";
+
+      const pickWrap = document.createElement("div");
+      pickWrap.className = "pickCol";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "pickCb";
+      cb.checked = !!pickChecks[idx];
+      cb.onchange = () => {
+  pickChecks[idx] = !!cb.checked;
+  currentOrder.PickChecks = pickChecks;
+
+  // Optimistic: enable/disable "Afgehandeld" instantly based on local completion
+  const pc = computePickComplete_(pickChecks);
+  currentOrder.PickComplete = pc;
+  updatePickUI_();
+
+  // Keep list caches in sync immediately (no refetch)
+  updateOrderInCaches_(String(currentOrder.OrderNumber || "").trim(), { PickChecks: pickChecks, PickComplete: pc });
+  applyTabView_({ prefetch: false });
+
+  scheduleSavePickChecks_();
+};
+
+      pickWrap.appendChild(cb);
+
+      const img = document.createElement("img");
+      img.className = "thumb";
+      img.alt = "";
+      img.src = firstImageUrl(it) || "";
+      img.onerror = () => { img.style.display = "none"; };
+
+      const meta = document.createElement("div");
+      const qty = Number(it.qty || 1);
+      const name = it.name || "";
+      meta.innerHTML = `<div class="itName"><span class="itQty">${qty}×</span>${escapeHtml(name)}</div>`;
+
+      const opts = formatOptions(it.options);
+      if (opts) {
+        const d = document.createElement("div");
+        d.className = "itOpt";
+        d.textContent = opts;
+        meta.appendChild(d);
+      }
+
+      row.appendChild(pickWrap);
+      row.appendChild(img);
+      row.appendChild(meta);
+      itemsWrap.appendChild(row);
+    });
+
+    warmImagesForOrder_(o);
+  }
+
+  function cacheGetWAMsg(orderNumber) {
+    const key = String(orderNumber || "").trim();
+    if (!key) return "";
+    if (waMsgCache.has(key)) return waMsgCache.get(key) || "";
+    try {
+      const v = sessionStorage.getItem("wa_msg_" + key);
+      if (v) {
+        waMsgCache.set(key, v);
+        return v;
+      }
+    } catch (e) {}
+    return "";
+  }
+
+  function cacheSetWAMsg(orderNumber, msg) {
+    const key = String(orderNumber || "").trim();
+    if (!key) return;
+    const m = String(msg || "");
+    waMsgCache.set(key, m);
+    try { sessionStorage.setItem("wa_msg_" + key, m); } catch (e) {}
+  }
+
+  async function fetchWAMsgFromServer(orderNumber) {
+    const mres = await api("getWhatsAppMessage", { orderNumber: String(orderNumber || "").trim() });
+    if (!mres || !mres.ok) throw new Error((mres && mres.error) || "Failed to build WhatsApp message");
+    return String(mres.message || "");
+  }
+
+  function buildWhatsAppMessageFallback(order) {
+    const name = order.CustomerName || "klant";
+    const orderNo = order.OrderNumber || "";
+    const total = formatSRD(order.OrderTotalSRD || 0);
+    return `Hi ${name}, we hebben je bestelling ${orderNo} ontvangen. Dank je wel! 🙏\\nTotaal: ${total}\\nTot straks 🤝`;
+  }
+
+  function prefetchWAMsg(orderNumber) {
+  const key = String(orderNumber || "").trim();
+  if (!key) return Promise.resolve(null);
+
+  if (waCache.has(key)) return Promise.resolve(waCache.get(key));
+  if (waInFlight.has(key)) return waInFlight.get(key);
+
+  const p = Promise.resolve().then(() => {
+    // Build instantly client-side
+    const text = buildWhatsAppTextClient_(currentOrder || {});
+    const phone = (currentOrder && (currentOrder.CustomerPhone || currentOrder.Phone || currentOrder.phone)) || "";
+    const url = buildWhatsAppUrl_(phone, text);
+
+    const obj = { text, url };
+    waCache.set(key, obj);
+    return obj;
+  }).finally(() => {
+    waInFlight.delete(key);
+  });
+
+  waInFlight.set(key, p);
+  return p;
+}
+
+
+  async function markWhatsAppSent(orderNumber, sent) {
+    const res = await api("setWhatsAppSent", { orderNumber, sent: sent ? "true" : "false" });
+    if (!res || !res.ok) throw new Error((res && res.error) || "Failed to update WhatsApp status");
+  }
+
+// --- Optimistic UI helpers (keep UI responsive while writes happen) ---
+function updateOrderInCaches_(orderNumber, patch) {
+  const key = String(orderNumber || "").trim();
+  if (!key) return;
+
+  function applyToArr(arr){
+    if (!Array.isArray(arr)) return;
+    for (let i=0;i<arr.length;i++){
+      const o = arr[i];
+      if (String(o && o.OrderNumber) === key) {
+        Object.assign(o, patch);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  if (currentOrder && String(currentOrder.OrderNumber) === key) Object.assign(currentOrder, patch);
+  applyToArr(cacheOpen); applyToArr(openPool);
+  applyToArr(cacheClosed); applyToArr(closedPool);
+
+  if (Array.isArray(openPool)) {
+    const openCount = openPool.filter(isOpen_).length;
+    const readyCount = openPool.filter(isReady_).length;
+    tabCountCache.open = openCount;
+    tabCountCache.ready = readyCount;
+    updateTabBadge_("open", openCount);
+    updateTabBadge_("ready", readyCount);
+  }
+  if (Array.isArray(closedPool)) {
+    tabCountCache.closed = closedPool.length;
+    updateTabBadge_("closed", closedPool.length);
+  }
+
+// Invalidate render signatures so lists update immediately on optimistic changes
+try {
+  if (typeof openVersion !== "undefined") { openVersion++; }
+  if (typeof renderSigByTab !== "undefined") { renderSigByTab.open = null; renderSigByTab.ready = null; }
+  if (typeof closedVersion !== "undefined") { closedVersion++; }
+  if (typeof renderSigByTab !== "undefined") { renderSigByTab.closed = null; }
+} catch (e) {}
+
+  }
+
+function background_(promise, onOk, onErr){
+  Promise.resolve(promise).then(onOk).catch(onErr);
+}
+
+
+function resortPools_() {
+  if (Array.isArray(cacheOpen)) openPool = sortNewestFirst_(cacheOpen);
+  if (Array.isArray(cacheClosed)) closedPool = sortNewestFirst_(cacheClosed);
+}
+
+function moveOrderBetweenCaches_(orderNumber) {
+  // If an order became closed-like, move it from open caches to closed caches
+  const key = String(orderNumber || "").trim();
+  if (!key) return;
+
+  let found = null;
+
+  function takeFrom(arr){
+    if (!Array.isArray(arr)) return null;
+    const idx = arr.findIndex(o => String(o && o.OrderNumber) === key);
+    if (idx >= 0) {
+      const o = arr[idx];
+      arr.splice(idx, 1);
+      return o;
+    }
+    return null;
+  }
+
+  // Take from open side first
+  found = takeFrom(cacheOpen) || takeFrom(openPool);
+  // If not found, maybe it was in closed already
+  if (!found) found = takeFrom(cacheClosed) || takeFrom(closedPool);
+
+  if (!found) return;
+
+  if (isClosedLike_(found)) {
+    if (!Array.isArray(cacheClosed)) cacheClosed = [];
+    cacheClosed.unshift(found);
+    if (!Array.isArray(closedPool)) closedPool = [];
+    closedPool.unshift(found);
+  } else {
+    if (!Array.isArray(cacheOpen)) cacheOpen = [];
+    cacheOpen.unshift(found);
+    if (!Array.isArray(openPool)) openPool = [];
+    openPool.unshift(found);
+  }
+
+  resortPools_();
+}
+
+function optimisticStatusUpdate_(orderNumber, patch, writePromise, uiMessageOk) {
+  const key = String(orderNumber || "").trim();
+  if (!key) return;
+
+  // Snapshot minimal fields for revert
+  const prev = currentOrder && String(currentOrder.OrderNumber) === key ? {
+    OrderStatus: currentOrder.OrderStatus,
+    WhatsAppSent: currentOrder.WhatsAppSent
+  } : null;
+
+  // Apply patch locally
+  updateOrderInCaches_(key, patch);
+
+  // Rebucket if status changed
+  if (patch && Object.prototype.hasOwnProperty.call(patch, "OrderStatus")) {
+    moveOrderBetweenCaches_(key);
+  }
+
+  // Re-render current tab quickly
+  applyTabView_({ prefetch: false });
+
+  // Background writeback
+  background_(
+    writePromise,
+    () => {
+      const res = document.getElementById("odResult");
+      if (res && uiMessageOk) res.textContent = uiMessageOk;
+    },
+    (e) => {
+      // Revert local patch on failure
+      if (prev) updateOrderInCaches_(key, prev);
+      // Rebucket again after revert
+      moveOrderBetweenCaches_(key);
+      applyTabView_({ prefetch: false });
+
+      const res = document.getElementById("odResult");
+      if (res) res.textContent = "Fout: " + ((e && (e.message || String(e))) || "Opslaan mislukt");
+    }
+  );
+}
+
+
+  function setWAUI(order) {
+    const el = document.getElementById("waStatusText");
+    if (!el) return;
+    if (!order) { el.textContent = "—"; return; }
+    el.textContent = order.WhatsAppSent ? "Sent ✅" : "Not sent ⚠️";
+  }
+
+  function setWAPrepText_(t, isError) {
+    const el = document.getElementById("waPrep");
+    if (!el) return;
+    if (isError) {
+      el.style.display = "block";
+      el.textContent = String(t || "WhatsApp bericht niet beschikbaar");
+    } else {
+      el.style.display = "none";
+      el.textContent = "";
+    }
+  }
+
+  function setupWhatsAppButtons() {
+    const btnWA = document.getElementById("btnWhatsApp");
+    const btnToggle = document.getElementById("btnToggleWA");
+    const result = document.getElementById("waResult");
+    const prep = document.getElementById("waPrep");
+    if (!btnWA || !btnToggle || !result) return;
+
+    btnWA.onclick = async () => {
+  if (!currentOrder) return;
+
+  const orderNo = currentOrder.OrderNumber;
+  const waRes = document.getElementById("waResult");
+  const btn = document.getElementById("btnWA");
+
+  try {
+    // Build message instantly client-side (no server call)
+    const msgObj = await prefetchWAMsg(orderNo);
+    if (!msgObj || !msgObj.url) throw new Error("WhatsApp URL kon niet worden opgebouwd");
+    if (btn) btn.disabled = false;
+
+    // Open WhatsApp immediately
+    window.open(msgObj.url, "_blank");
+
+    // Mark WhatsApp as sent optimistically + background writeback (already patched behavior)
+    if (waRes) waRes.textContent = "Opslaan…";
+
+    const prevVal = !!currentOrder.WhatsAppSent;
+    updateOrderInCaches_(String(orderNo || "").trim(), { WhatsAppSent: true });
+    setWAUI(currentOrder);
+    applyTabView_({ prefetch: false });
+
+    background_(
+      markWhatsAppSent(orderNo, true),
+      () => { if (waRes) waRes.textContent = "WhatsApp gemarkeerd als verzonden."; },
+      (e) => {
+        updateOrderInCaches_(String(orderNo || "").trim(), { WhatsAppSent: prevVal });
+        setWAUI(currentOrder);
+        applyTabView_({ prefetch: false });
+        if (waRes) waRes.textContent = "Fout: " + ((e && (e.message || String(e))) || "Opslaan mislukt");
+      }
+    );
+  } catch (e) {
+    if (waRes) waRes.textContent = "Fout: " + (e && (e.message || String(e)));
+  }
+}
+;
+
+    btnToggle.onclick = async () => {
+      if (!currentOrder) return;
+      try {
+      result.textContent = "Opslaan…";
+
+const orderNo = currentOrder.OrderNumber;
+const prevVal = !!currentOrder.WhatsAppSent;
+const newVal = !prevVal;
+
+// Optimistic update: instant UI, keep current tab
+updateOrderInCaches_(orderNo, { WhatsAppSent: newVal });
+setWAUI(currentOrder);
+applyTabView_({ prefetch: false });
+
+background_(
+  markWhatsAppSent(orderNo, newVal),
+  () => { result.textContent = `WhatsApp status gewijzigd (${newVal ? "Sent" : "Not sent"})`; },
+  (e) => {
+    updateOrderInCaches_(orderNo, { WhatsAppSent: prevVal });
+    setWAUI(currentOrder);
+    applyTabView_({ prefetch: false });
+    result.textContent = "Fout: " + ((e && (e.message || String(e))) || "Opslaan mislukt");
+  }
+);
+} catch (e) {
+        result.textContent = "Fout: " + (e.message || String(e));
+      }
+    };
+  }
+
+  
+
+function applyTemplateClient_(tpl, vars) {
+  return String(tpl || "").replace(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g, (m, key) => {
+    const v = (vars && Object.prototype.hasOwnProperty.call(vars, key)) ? vars[key] : "";
+    return (v === null || v === undefined) ? "" : String(v);
+  });
+}
+
+function buildOrderItemsTextClient_(order) {
+  // Prefer prebuilt text if present
+  if (order && order.OrderItemsText) return String(order.OrderItemsText);
+
+  const items = (order && (order.Items || order.items)) || [];
+  if (!Array.isArray(items) || !items.length) return "";
+
+  // Expected item fields vary; try best-effort formatting
+  const lines = [];
+  for (const it of items) {
+    const qty = it.quantity ?? it.qty ?? it.count ?? 1;
+    const name = it.name ?? it.productName ?? it.title ?? it.sku ?? "Item";
+    const lineTotal = it.total ?? it.totalPrice ?? it.price ?? "";
+    if (lineTotal !== "" && lineTotal !== null && lineTotal !== undefined) {
+      lines.push(`• ${qty}x ${name} — ${lineTotal}`);
+    } else {
+      lines.push(`• ${qty}x ${name}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+function formatSRD_(n) {
+  const num = Number(n || 0);
+  if (!isFinite(num)) return "";
+  // Simple SRD formatting without locale dependency
+  return "SRD " + Math.round(num).toString();
+}
+
+function buildWhatsAppTextClient_(order) {
+  const fullName = String((order && (order.CustomerName || order.customerName)) || "").trim();
+  const firstName = fullName ? fullName.split(/\s+/)[0] : "";
+  const orderNo = String((order && (order.OrderNumber || order.order_number || order.number)) || "").trim();
+  const total = order && (order.OrderTotalSRD ?? order.TotalSRD ?? order.total_srd ?? order.total);
+  const itemsText = buildOrderItemsTextClient_(order);
+
+  const vars = {
+    CustomerFirstName: firstName,
+    StoreName: APP_CONFIG.storeName,
+    OrderNumber: orderNo,
+    OrderItemsText: itemsText,
+    OrderTotalSRDText: formatSRD_(total),
+    PaymentMethodsText: APP_CONFIG.paymentMethodsText,
+    PickupLink: APP_CONFIG.pickupLink,
+    PickupHoursText: APP_CONFIG.pickupHoursText
+  };
+
+  return applyTemplateClient_(APP_CONFIG.waTemplateCustomer, vars);
+}
+
+function buildWhatsAppUrl_(phone, text) {
+  const p = String(phone || "").replace(/\D+/g, "");
+  const textEnc = encodeURIComponent(String(text || ""));
+  if (!p) return "";
+  return "https://wa.me/" + p + "?text=" + textEnc;
+}
+function debounce_(fn, ms){
+    let t = null;
+    return (...args) => {
+      if (t) clearTimeout(t);
+      t = setTimeout(() => fn(...args), ms);
+    };
+  }
+
+  // bootstrap
+  (async function init() {
+    loadDetailCacheFromSession_();
+    const sb = document.getElementById("searchBox");
+    if (sb) {
+      sb.addEventListener("input", () => {
+        searchQuery = sb.value || "";
+        renderCurrent_();
+      });
+    }
+    await loadBuildInfo();
+    await safeLoadOrders();
+    refreshTabCount_("open");
+    refreshTabCount_("closed");
+    setupWhatsAppButtons();
+    if (!getApiBase()) {
+      document.getElementById("hint").textContent = "Open Settings en plak je Apps Script /exec URL.";
+    }
+  })();
+</script>
+</body>
+</html>
